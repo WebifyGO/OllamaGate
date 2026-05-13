@@ -34,8 +34,19 @@ app.use('/', createProxyMiddleware({
   // Pass streaming / chunked NDJSON responses through without buffering
   selfHandleResponse: false,
   on: {
-    error: (_err, _req, res) => {
-      res.status(502).json({ error: 'Ollama service unavailable' });
+    error: (err, _req, res) => {
+      console.error(`[proxy error] ${err.code ?? err.message}`);
+      if (res.headersSent) {
+        // Stream already started — can't change status code.
+        // Write a terminal SSE error event so the client knows the stream
+        // ended abnormally, then close the connection.
+        try {
+          res.write('data: {"error":"upstream disconnected","done":true}\n\n');
+        } catch (_) { /* socket may already be gone */ }
+        res.end();
+      } else {
+        res.status(502).json({ error: 'Ollama service unavailable', detail: err.message });
+      }
     },
   },
 }));
